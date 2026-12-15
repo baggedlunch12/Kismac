@@ -200,6 +200,35 @@ Cracking succeeds only against a complete, clean handshake and a wordlist that c
 the password; a weak or partial capture yields no result. This recovers a pre-shared key
 you are authorized to test, nothing more.
 
+## FAQ
+
+**Is this related to the old KisMAC / KisMAC2?**
+No. Those are standalone wireless tools with their own capture engine. Kismac does
+not sniff anything itself; it launches Kismet and shows what Kismet reports.
+
+**Why not just use KisMAC2?**
+It is a separate project, and its capture on recent macOS and Apple Silicon is
+unreliable. Kismet is actively maintained and ships userspace USB Wi-Fi drivers
+(2026-10-R1 and later), so Kismac builds on Kismet instead.
+
+**Why not just run kismet-git for the new web UI?**
+You can, and then you have the real thing. Kismac is for staying on the stable
+Homebrew release while still getting a clean dashboard. It is read-only and simpler
+than Kismet's own UI.
+
+**Does the Crack button crack the password for me?**
+No. It exports the handshake pcap and opens Terminal with the `hashcat` command
+staged against a wordlist you supply. You run it. Only crack networks you own or
+are authorized to test.
+
+**Does it need root?**
+Only internal Wi-Fi does, through Kismet's suid-root capture helper (standard Kismet
+setup — see [Install](#install)). Supported USB adapters capture without root.
+
+**Does any of my data leave the machine?**
+No. Both dashboards bind to `127.0.0.1`, are read-only, and make no outbound
+requests. See [Passwords and other servers](#passwords-and-other-servers).
+
 ## Scope
 
 This is a client, not a Kismet installer or radio capture engine. Live use requires
