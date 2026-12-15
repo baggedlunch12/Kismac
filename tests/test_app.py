@@ -18,7 +18,11 @@ class CommandTests(unittest.TestCase):
                                ('demo', ['--web', '--demo']), ('demo terminal', ['--demo']),
                                ('password', ['--save-password']), ('password forget', ['--forget-password']),
                                ('--server http://pi:2501', ['--web', '--server', 'http://pi:2501']),
-                               ('terminal --user me', ['--user', 'me'])):
+                               ('terminal --user me', ['--user', 'me']),
+                               ('capture', ['--web', '--save-captures']),
+                               ('capture terminal', ['--save-captures']),
+                               ('crack', ['--crack']),
+                               ('crack --server http://pi:2501', ['--crack', '--server', 'http://pi:2501'])):
             self.assertEqual(kismac.translate(words.split()), options, words)
 
     def test_help_and_mistakes(self):

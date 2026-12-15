@@ -3,10 +3,12 @@
 import argparse
 import contextlib
 import getpass
+import json
 import os
 import plistlib
 from pathlib import Path
 import re
+import shlex
 import shutil
 import signal
 import socket
@@ -243,8 +245,19 @@ def stop_owned(process):
         process.wait(timeout=3)
 
 
+def kismet_command(executable, source, state_dir, save_captures):
+    """Kismet's command line. With save_captures, it logs handshakes to disk; otherwise nothing is saved."""
+    command = [executable, '--no-console-wrapper', '-c', source]
+    if not save_captures:
+        return command + ['--no-logging']
+    captures = state_dir / 'captures'
+    captures.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # A kismetdb and a pcapng per run; the pcapng is what the crack command and Wireshark read.
+    return command + ['-p', str(captures), '-T', 'kismet,pcapng', '-t', 'kismac']
+
+
 @contextlib.contextmanager
-def local_server(source, state_dir):
+def local_server(source, state_dir, save_captures=False):
     if port_in_use():
         if setup_status() not in (200, 406, 500):
             raise ValueError('Port 2501 is occupied but Kismet is not ready. Check the existing server.')
@@ -260,11 +273,13 @@ def local_server(source, state_dir):
     log_path = state_dir / 'server.log'
     print('Starting Kismet with %s.' % source)
     print('Server output: ' + str(log_path))
+    if save_captures:
+        print('Saving captures to ' + str(state_dir / 'captures'))
     wifi_state = remember_wifi(source)
     if wifi_state:
         print('Capturing on %s disconnects it from your Wi-Fi network until you quit.' % wifi_state[0])
     with open(log_path, 'w', opener=lambda path, flags: os.open(path, flags, 0o600)) as log:
-        process = subprocess.Popen([executable, '--no-console-wrapper', '--no-logging', '-c', source],
+        process = subprocess.Popen(kismet_command(executable, source, state_dir, save_captures),
                                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                                    cwd=state_dir, start_new_session=True)
         try:
@@ -371,6 +386,143 @@ def follow(pid):
     threading.Thread(target=watch, daemon=True).start()
 
 
+# Fields that reveal which networks have a WPA handshake (keyed by client) or a PMKID.
+HANDSHAKE_FIELDS = ['kismet.device.base.key', 'kismet.device.base.macaddr',
+                    'kismet.device.base.commonname', 'kismet.device.base.type',
+                    'dot11.device/dot11.device.wpa_handshake_list',
+                    'dot11.device/dot11.device.pmkid_packet']
+
+
+def handshake_targets(rows):
+    """Access points Kismet has a usable WPA handshake or a PMKID for."""
+    targets = []
+    for row in rows:
+        if row.get('kismet.device.base.type') != 'Wi-Fi AP':
+            continue
+        clients = {}
+        for mac, packets in (row.get('dot11.device.wpa_handshake_list') or {}).items():
+            messages = sorted({p.get('dot11.eapol.message_num') for p in packets
+                               if isinstance(p, dict)} - {None})
+            # A crackable pair needs two of the four EAPOL frames; hcxpcapngtool makes the final call.
+            if len(messages) >= 2:
+                clients[mac] = messages
+        has_pmkid = bool(row.get('dot11.device.pmkid_packet'))
+        if clients or has_pmkid:
+            bssid = row.get('kismet.device.base.macaddr', '')
+            targets.append({'key': row.get('kismet.device.base.key'), 'bssid': bssid,
+                            'ssid': row.get('kismet.device.base.commonname') or bssid,
+                            'clients': clients, 'pmkid': has_pmkid})
+    return targets
+
+
+def safe_name(text):
+    """A filename-safe version of an SSID, which may hold spaces or odd characters."""
+    cleaned = re.sub(r'[^A-Za-z0-9._-]', '_', text).strip('._')
+    return cleaned or 'network'
+
+
+def download(client, path, limit=16_000_000):
+    """Fetch a binary file (a handshake pcap) from Kismet with the dashboard's credentials."""
+    request = urllib.request.Request(client.url + path, headers=client.headers)
+    try:
+        with client.opener.open(request, timeout=15) as response:
+            data = response.read(limit + 1)
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        if exc.code in (401, 403):
+            raise ValueError('Kismet refused this login. Check your password or API token.') from None
+        if exc.code == 404:
+            raise ValueError('Kismet no longer has that handshake; capture it again.') from None
+        raise ValueError('Kismet returned HTTP %d.' % exc.code) from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise ValueError('Cannot reach Kismet.') from None
+    if len(data) > limit:
+        raise ValueError('Kismet sent more data than expected.')
+    return data
+
+
+def export_handshake(client, target, dest_dir):
+    """Save a target's handshake (or PMKID) pcap, and return the file path."""
+    key = target['key']
+    if target['clients']:
+        client_mac = next(iter(target['clients']))
+        path = '/phy/phy80211/by-key/%s/device/%s/pcap/handshake.pcap' % (key, client_mac)
+    else:
+        path = '/phy/phy80211/by-key/%s/pcap/handshake-pmkid.pcap' % key
+    out = dest_dir / (safe_name(target['ssid']) + '-' + target['bssid'].replace(':', '') + '.pcap')
+    out.write_bytes(download(client, path))
+    return out
+
+
+def stage_crack(pcap, ssid):
+    """Convert the handshake for hashcat when possible, then open Terminal ready to crack."""
+    converter = find_program('hcxpcapngtool')
+    hash_file = pcap.with_suffix('.hc22000')
+    ready, hint = False, ''
+    if converter:
+        subprocess.run([converter, '-o', str(hash_file), str(pcap)], capture_output=True, text=True)
+        ready = hash_file.exists() and hash_file.stat().st_size > 0
+        if not ready:
+            hint = ('hcxpcapngtool found no crackable hash in this capture yet. Capture a cleaner '
+                    'handshake (watch for a client reconnecting) and run kismac crack again.')
+    else:
+        hint = 'Install the tools first:  brew install hcxtools hashcat'
+    target_file = hash_file if ready else pcap
+    command = 'hashcat -m 22000 %s wordlist.txt' % shlex.quote(target_file.name)
+    if not find_program('hashcat'):
+        command = 'brew install hashcat   # then:  ' + command
+    open_terminal(target_file.parent, ssid, target_file.name, command, hint)
+
+
+def open_terminal(folder, ssid, filename, command, hint):
+    """Open Terminal in folder, showing the ready-to-run crack command (it is not run for you)."""
+    lines = ['#!/bin/zsh', 'cd %s || exit 1' % shlex.quote(str(folder)), 'clear',
+             'echo ' + shlex.quote('Kismac — crack ' + ssid),
+             'echo ' + shlex.quote('File: ' + filename), 'echo']
+    if hint:
+        lines += ['echo ' + shlex.quote(hint), 'echo']
+    lines += ['echo ' + shlex.quote('Only crack networks you own or are authorized to test.'), 'echo',
+              'echo ' + shlex.quote('Run this with your own wordlist:'), 'echo',
+              'echo ' + shlex.quote('  ' + command), 'echo', 'exec $SHELL -i']
+    script = folder / 'crack.command'
+    script.write_text('\n'.join(lines) + '\n')
+    script.chmod(0o700)
+    subprocess.run(['/usr/bin/open', str(script)], check=False)
+
+
+def crack(server, user):
+    """List networks with a captured handshake and open Terminal to crack the chosen one."""
+    if server == SERVER and not port_in_use():
+        raise ValueError('Kismet is not running. Start a capture first:  kismac --save-captures')
+    client = kismet_tui.login(server, user, kismet_web.Live)
+    rows = client.call('/devices/views/all/devices.json', {'json': json.dumps({'fields': HANDSHAKE_FIELDS})})
+    if isinstance(rows, dict):
+        rows = rows.get('data', [])
+    targets = handshake_targets(rows)
+    if not targets:
+        print('No handshakes captured yet. Keep a capture running near the target network,')
+        print('then run this again. Start one with:  kismac --save-captures')
+        return 0
+    print('Only crack networks you own or are authorized to test.\n')
+    print('Networks with a captured handshake:\n')
+    for index, target in enumerate(targets, 1):
+        kind = 'PMKID' if not target['clients'] else 'handshake · %d client%s' % (
+            len(target['clients']), '' if len(target['clients']) == 1 else 's')
+        print('  %d. %-26s %s  [%s]' % (index, target['ssid'][:26], target['bssid'], kind))
+    reply = input('\nNumber to prepare for cracking (Enter to cancel): ').strip()
+    if not reply:
+        return 0
+    if not reply.isdigit() or not 1 <= int(reply) <= len(targets):
+        raise ValueError('Enter one of the numbers listed.')
+    target = targets[int(reply) - 1]
+    dest = Path.home() / 'Library' / 'Application Support' / 'Kismet Terminal' / 'captures'
+    dest.mkdir(parents=True, exist_ok=True, mode=0o700)
+    pcap = export_handshake(client, target, dest)
+    print('Saved handshake to ' + str(pcap))
+    stage_crack(pcap, target['ssid'])
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', default=None, help='Override automatic adapter selection')
@@ -380,12 +532,22 @@ def main(argv=None):
     parser.add_argument('--web', action='store_true', help='Open the dashboard in your browser instead of the terminal')
     parser.add_argument('--port', type=int, help='Local port for the web dashboard')
     parser.add_argument('--app', type=int, metavar='PID', help=argparse.SUPPRESS)  # used by Kismac.app
+    parser.add_argument('--save-captures', action='store_true', help='Let Kismet log captures (needed to crack handshakes)')
+    parser.add_argument('--crack', action='store_true', help='Pick a captured handshake and open Terminal to crack it')
     credentials = parser.add_mutually_exclusive_group()
     credentials.add_argument('--save-password', action='store_true', help='Save or update the Kismet password in Keychain and exit')
     credentials.add_argument('--forget-password', action='store_true', help='Remove the saved Kismet password and exit')
     args = parser.parse_args(argv)
     if not args.app and not (sys.stdin.isatty() and sys.stdout.isatty()):
         parser.error('Launch in Terminal or iTerm2.')
+    if args.crack:
+        try:
+            return crack(args.server or SERVER, args.user)
+        except KeyboardInterrupt:
+            return 0
+        except (ValueError, OSError, EOFError) as exc:
+            print('Kismac crack: ' + str(exc), file=sys.stderr)
+            return 1
     if args.save_password or args.forget_password:
         try:
             if args.save_password:
@@ -427,7 +589,7 @@ def main(argv=None):
             follow(args.app)
             if not args.source and not port_in_use():
                 args.source = app_source()
-        with local_server(args.source, state_dir):
+        with local_server(args.source, state_dir, args.save_captures):
             if args.app:
                 return run_app(args.user, args.port)
             if setup_status() == 500:

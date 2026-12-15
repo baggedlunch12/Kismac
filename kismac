@@ -9,6 +9,8 @@ USAGE = """Kismac: dashboards for Kismet on macOS
 
   kismac                   Open the web dashboard
   kismac terminal          Open the terminal dashboard
+  kismac capture           Open the web dashboard and save captures to disk
+  kismac crack             Pick a captured handshake and open Terminal to crack it
   kismac demo              Try the web dashboard with simulated devices
   kismac demo terminal     Try the terminal dashboard with simulated devices
   kismac password          Save your Kismet password in Keychain
@@ -19,9 +21,11 @@ Options, after any of these:
   --user NAME              Kismet username (default: kismet)
   --source SOURCE          Capture with this source, not the automatic choice
   --port PORT              Port for the web dashboard
+  --save-captures          Save captures to disk (add to any dashboard command)
 
 Kismac uses a USB Wi-Fi adapter if Kismet supports it, or internal Wi-Fi if not.
-Capturing on internal Wi-Fi disconnects this Mac from its network until you quit."""
+Capturing on internal Wi-Fi disconnects this Mac from its network until you quit.
+Only crack handshakes for networks you own or are authorized to test."""
 
 
 def translate(argv):
@@ -31,6 +35,8 @@ def translate(argv):
         words.append(argv[0])
         argv = argv[1:]
     commands = {(): ['--web'], ('web',): ['--web'], ('terminal',): [],
+                ('capture',): ['--web', '--save-captures'], ('capture', 'terminal'): ['--save-captures'],
+                ('crack',): ['--crack'],
                 ('demo',): ['--web', '--demo'], ('demo', 'web'): ['--web', '--demo'], ('demo', 'terminal'): ['--demo'],
                 ('password',): ['--save-password'], ('password', 'save'): ['--save-password'],
                 ('password', 'forget'): ['--forget-password']}

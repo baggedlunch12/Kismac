@@ -37,6 +37,8 @@ Or use Terminal:
 | --- | --- |
 | `kismac` | Open the web dashboard |
 | `kismac terminal` | Open the terminal dashboard |
+| `kismac capture` | Open the dashboard and save captures to disk |
+| `kismac crack` | Crack a captured handshake (see below) |
 | `kismac demo` | Try the web dashboard with simulated devices |
 | `kismac demo terminal` | Try the terminal dashboard with simulated devices |
 | `kismac password` | Save your Kismet password in Keychain |
@@ -162,6 +164,41 @@ Requests run in the background every two seconds (adjust with `--interval`).
 Each page contains at most 50 devices. Search and sorting run on the server.
 Failures retain the last successful results with an error and their age; the app
 retries automatically. Pausing stops new requests; an in-flight request may finish.
+
+## Capturing and cracking handshakes
+
+**Only do this for networks you own or are explicitly authorized to test.** Capturing
+other people's handshakes to recover their passwords is illegal in most places.
+
+By default Kismac saves nothing to disk. To keep captures, including WPA handshakes:
+
+```sh
+kismac capture            # web dashboard, saving captures to disk
+```
+
+Captures are written to `~/Library/Application Support/Kismet Terminal/captures`, as a
+kismetdb and a pcapng per run. Kismet records a handshake when it sees a device join a
+network; leaving a capture running near the target, or waiting for a device to
+reconnect, is what collects one.
+
+Then, with capture still running:
+
+```sh
+kismac crack
+```
+
+It lists the networks a handshake or PMKID has been captured for, exports the one you
+pick, and converts it for [hashcat](https://hashcat.net/) with `hcxpcapngtool`. It opens
+Terminal showing the ready-to-run command; **it does not crack anything for you** — you
+supply a wordlist and run the command yourself. Install the tools with:
+
+```sh
+brew install hashcat hcxtools
+```
+
+Cracking succeeds only against a complete, clean handshake and a wordlist that contains
+the password; a weak or partial capture yields no result. This recovers a pre-shared key
+you are authorized to test, nothing more.
 
 ## Scope
 
