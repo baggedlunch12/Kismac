@@ -67,6 +67,7 @@ applyTheme();
 // ---- Server ----
 let stopped = false;
 let handshakes = {};  // device key -> { ssid, kind: 'handshake' | 'pmkid', clients }
+let handshakesPrimed = false;  // skip announcing the captures that already existed when the page loaded
 async function api(path, params = {}) {
   let response;
   try {
@@ -647,7 +648,8 @@ function stat(id, title, open) {
   return node;
 }
 $('ribbon').append(stat('packets', 'Packets', openPackets), stat('devices', 'Devices', () => selectTab('devices')), stat('sources', 'Sources', openSources),
-  stat('alerts', 'Alerts', () => selectTab('alerts')), stat('memory', 'Memory'), stat('time', 'Server time'));
+  stat('alerts', 'Alerts', () => selectTab('alerts')), stat('handshakes', 'Handshakes', () => selectTab('devices')), stat('memory', 'Memory'), stat('time', 'Server time'));
+showHandshakeCount();  // start at zero so the tile is there before the first handshake poll
 
 stateListeners.add(() => {
   $('server-name').textContent = state.name || state.label;
@@ -816,4 +818,28 @@ poll(async () => {
   } catch (error) { if (!stopped) connection(false, error.message); }
 }, 2000);
 poll(async () => { try { addMessages((await api('messages')).rows); } catch { /* the banner reports it */ } }, 2000);
-poll(async () => { try { handshakes = (await api('handshakes')).targets ?? {}; } catch { /* the banner reports it */ } }, 5000);
+function showHandshakeCount() {
+  const n = Object.keys(handshakes).length;
+  stats.handshakes?.(icon('key'), n ? el('span', { class: 'pill' }, count(n)) : '0');
+}
+// Drop a line in the Messages log for each newly captured handshake (not the ones already there at load).
+function announceHandshakes(targets) {
+  if (!handshakesPrimed) { handshakesPrimed = true; return; }
+  const list = $('messages');
+  for (const [key, hs] of Object.entries(targets)) {
+    if (key in handshakes) continue;  // already known
+    const name = hs.ssid || 'network';
+    const text = hs.kind === 'pmkid' ? `PMKID captured — ${name} — open the device to crack it`
+      : `WPA handshake captured — ${name}${hs.clients ? ` · ${plural(hs.clients, 'client')}` : ''} — open the device to crack it`;
+    list.prepend(el('li', { class: 'alert' }, el('time', {}, when(state?.time ?? Date.now() / 1000)), el('span', {}, text)));
+  }
+  while (list.children.length > 500) list.lastChild.remove();
+}
+poll(async () => {
+  try {
+    const targets = (await api('handshakes')).targets ?? {};
+    announceHandshakes(targets);  // log new captures before we overwrite the previous set
+    handshakes = targets;
+    showHandshakeCount();
+  } catch { /* the banner reports it */ }
+}, 5000);
