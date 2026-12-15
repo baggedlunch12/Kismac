@@ -105,6 +105,12 @@ def window(rows, query, sort, descending, start, length, searched):
     return {'rows': rows[start:start + length], 'total': len(rows), 'start': start}
 
 
+def compact_targets(targets):
+    """The handshake list the page needs: keyed by device, without the raw EAPOL packets."""
+    return {t['key']: {'ssid': t['ssid'], 'kind': 'pmkid' if not t['clients'] else 'handshake',
+                       'clients': len(t['clients'])} for t in targets}
+
+
 class Live(kismet_tui.Client):
     def call(self, path, form=None):
         body = urllib.parse.urlencode(form).encode() if form is not None else None
@@ -335,6 +341,17 @@ class Live(kismet_tui.Client):
             'clients': [{'mac': text(mac), 'key': text(ident)} for mac, ident in clients.items()]
             if isinstance(clients, dict) else []}
 
+    def handshake_list(self):
+        """Access points Kismet has a WPA handshake or a PMKID for. launch owns the parsing."""
+        import launch  # Imported here so the dashboard can also run without the launcher.
+        rows = self.call('/devices/views/all/devices.json', {'json': json.dumps({'fields': launch.HANDSHAKE_FIELDS})})
+        if isinstance(rows, dict):
+            rows = rows.get('data', [])
+        return launch.handshake_targets(rows if isinstance(rows, list) else [])
+
+    def handshakes(self):
+        return {'targets': compact_targets(self.handshake_list())}
+
 
 class Demo:
     """Fictional data in the same shapes as Live, so the UI needs no server."""
@@ -462,6 +479,17 @@ class Demo:
                 'clients': [{'mac': c['mac'], 'key': c['key']} for c in rows[index + 1:index + 3]] if ap else [],
                 'seenby': [{'name': 'Demo radio', 'packets': r['packets']}]}
 
+    def handshake_list(self):
+        targets = []
+        for index, r in enumerate([d for d in self.all_devices() if d['type'] == 'Wi-Fi AP'][:2]):
+            targets.append({'key': r['key'], 'bssid': r['mac'], 'ssid': r['name'],
+                            'clients': {} if index else {'02:00:00:00:00:99': [1, 2, 3, 4]},
+                            'pmkid': bool(index)})
+        return targets
+
+    def handshakes(self):
+        return {'targets': compact_targets(self.handshake_list())}
+
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
@@ -538,7 +566,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if name == 'state':
                 result = {**client.state(), 'label': self.server.label}
-            elif name in ('messages', 'channels'):
+            elif name in ('messages', 'channels', 'handshakes'):
                 result = getattr(client, name)()
             elif name == 'device':
                 result = client.device(query.get('key', ''))
@@ -568,8 +596,33 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == '/api/stop':
             self.reply(200, {'stopped': True})
             threading.Thread(target=self.server.shutdown, daemon=True).start()
+        elif self.path == '/api/crack':
+            self.crack()
         else:
             self.reply(404, {'error': 'Not found.'})
+
+    def crack(self):
+        """Export the chosen network's handshake and open Terminal with the crack command staged."""
+        try:
+            length = min(4096, int(self.headers.get('Content-Length') or 0))
+            key = json.loads(self.rfile.read(length) or b'{}').get('key', '')
+        except (ValueError, TypeError):
+            return self.reply(400, {'error': 'Bad request.'})
+        client = self.server.client
+        if not isinstance(client, Live):
+            return self.reply(200, {'error': 'Cracking is not available in demo mode.'})
+        import launch  # Local actions (write a file, open Terminal) live in the launcher.
+        try:
+            target = next((t for t in client.handshake_list() if t['key'] == key), None)
+            if target is None:
+                return self.reply(404, {'error': 'That handshake is no longer available.'})
+            captures = Path.home() / 'Library' / 'Application Support' / 'Kismet Terminal' / 'captures'
+            captures.mkdir(parents=True, exist_ok=True, mode=0o700)
+            pcap = launch.export_handshake(client, target, captures)
+            launch.stage_crack(pcap, target['ssid'])
+        except (ValueError, OSError) as exc:
+            return self.reply(502, {'error': str(exc)})
+        self.reply(200, {'opened': True, 'ssid': target['ssid'], 'file': pcap.name})
 
 
 def start_server(port, client, label):

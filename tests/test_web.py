@@ -50,6 +50,21 @@ class LiveTests(unittest.TestCase):
                 attempt()
             call.assert_not_called()
 
+    def test_handshake_list_requests_the_right_fields_and_compacts(self):
+        row = {'kismet.device.base.type': 'Wi-Fi AP', 'kismet.device.base.key': 'K1',
+               'kismet.device.base.macaddr': '00:0B:86:C2:A4:85', 'kismet.device.base.commonname': 'linksys',
+               'dot11.device.wpa_handshake_list': {'00:13:CE:55:98:EF': [
+                   {'dot11.eapol.message_num': 1}, {'dot11.eapol.message_num': 2}]}}
+        with patch.object(self.client, 'call', return_value=[row]) as call:
+            self.assertEqual(self.client.handshakes(), {'targets': {
+                'K1': {'ssid': 'linksys', 'kind': 'handshake', 'clients': 1}}})
+        fields = json.loads(call.call_args.args[1]['json'])['fields']
+        self.assertIn('dot11.device/dot11.device.wpa_handshake_list', fields)
+
+    def test_compact_targets_marks_pmkid(self):
+        targets = [{'key': 'K', 'ssid': 'n', 'clients': {}, 'pmkid': True}]
+        self.assertEqual(web.compact_targets(targets), {'K': {'ssid': 'n', 'kind': 'pmkid', 'clients': 0}})
+
 
 class ServerTests(unittest.TestCase):
     def setUp(self):
@@ -59,8 +74,9 @@ class ServerTests(unittest.TestCase):
         self.addCleanup(self.server.shutdown)
         self.cookie = {'Cookie': '%s=%s' % (self.server.cookie, self.server.key)}
 
-    def fetch(self, path, headers=None, method='GET'):
-        request = urllib.request.Request('http://127.0.0.1:%d%s' % (self.server.port, path), headers=headers or {}, method=method)
+    def fetch(self, path, headers=None, method='GET', data=None):
+        request = urllib.request.Request('http://127.0.0.1:%d%s' % (self.server.port, path),
+                                         data=data, headers=headers or {}, method=method)
         try:
             with urllib.request.build_opener(web.kismet_tui.NoRedirect).open(request, timeout=5) as response:
                 return response.status, response.read(), response.headers
@@ -100,6 +116,48 @@ class ServerTests(unittest.TestCase):
 
     def test_stop_needs_the_dashboard_header(self):
         self.assertEqual(self.fetch('/api/stop', self.cookie, 'POST')[0], 403)
+
+    def test_handshakes_endpoint_lists_demo_targets(self):
+        status, body, _ = self.fetch('/api/handshakes', self.cookie)
+        targets = json.loads(body)['targets']
+        self.assertEqual(status, 200)
+        kinds = {t['kind'] for t in targets.values()}
+        self.assertEqual(kinds, {'handshake', 'pmkid'})
+
+    def test_crack_needs_the_dashboard_header(self):
+        body = json.dumps({'key': 'DE_1'}).encode()
+        self.assertEqual(self.fetch('/api/crack', self.cookie, 'POST', body)[0], 403)
+
+    def test_crack_is_refused_in_demo_mode(self):
+        headers = {**self.cookie, 'X-Kismet-GUI': '1', 'Content-Type': 'application/json'}
+        status, body, _ = self.fetch('/api/crack', headers, 'POST', json.dumps({'key': 'DE_1'}).encode())
+        self.assertEqual((status, json.loads(body)['error']), (200, 'Cracking is not available in demo mode.'))
+
+    def test_crack_exports_and_opens_terminal_for_a_live_server(self):
+        import launch
+        from pathlib import Path as P
+        live = web.Live('http://localhost:2501', 'token')
+        target = {'key': 'K1', 'bssid': '00:0B:86:C2:A4:85', 'ssid': 'linksys',
+                  'clients': {'00:13:CE:55:98:EF': [1, 2]}, 'pmkid': False}
+        headers = {**self.cookie, 'X-Kismet-GUI': '1', 'Content-Type': 'application/json'}
+        with patch.object(self.server, 'client', live), \
+             patch.object(live, 'handshake_list', return_value=[target]), \
+             patch.object(launch, 'export_handshake', return_value=P('/tmp/linksys-000B86C2A485.pcap')) as export, \
+             patch.object(launch, 'stage_crack') as stage:
+            status, body, _ = self.fetch('/api/crack', headers, 'POST', json.dumps({'key': 'K1'}).encode())
+        self.assertEqual((status, json.loads(body)), (200, {'opened': True, 'ssid': 'linksys',
+                                                            'file': 'linksys-000B86C2A485.pcap'}))
+        self.assertEqual(export.call_args.args[1], target)
+        stage.assert_called_once()
+
+    def test_crack_reports_an_unknown_key(self):
+        live = web.Live('http://localhost:2501', 'token')
+        headers = {**self.cookie, 'X-Kismet-GUI': '1', 'Content-Type': 'application/json'}
+        with patch.object(self.server, 'client', live), \
+             patch.object(live, 'handshake_list', return_value=[]):
+            status, body, _ = self.fetch('/api/crack', headers, 'POST', json.dumps({'key': 'nope'}).encode())
+        self.assertEqual(status, 404)
+        self.assertIn('no longer available', json.loads(body)['error'])
 
     def test_busy_port(self):
         with self.assertRaisesRegex(ValueError, 'already in use'):

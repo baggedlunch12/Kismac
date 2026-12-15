@@ -26,6 +26,7 @@ const ICONS = {
   settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4', out: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6', stop: 'M6 6h12v12H6z',
   wifi: 'M2 9a15 15 0 0 1 20 0M5.500 13a10 10 0 0 1 13 0M9 17a5 5 0 0 1 6 0M12 20v.1',
   bluetooth: 'M7 7l10 10l-5 4V3l5 4L7 17', radio: 'M12 12v.1M8 8a6 6 0 0 0 0 8M16 8a6 6 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14',
+  key: 'M10 14a4 4 0 1 1 3.4-6M13 11h8M18 11v3M21 11v2',
 };
 const icon = (name) => svg('svg', { viewBox: '0 0 24 24', class: 'icon', 'aria-hidden': 'true' }, svg('path', { d: ICONS[name] }));
 const phyIcon = (phy) => icon(/802\.11$/.test(phy) ? 'wifi' : /^bt|bluetooth/i.test(phy) ? 'bluetooth' : 'radio');
@@ -65,6 +66,7 @@ applyTheme();
 
 // ---- Server ----
 let stopped = false;
+let handshakes = {};  // device key -> { ssid, kind: 'handshake' | 'pmkid', clients }
 async function api(path, params = {}) {
   let response;
   try {
@@ -375,6 +377,27 @@ function openWindow(id, title, width, build) {
 
 const fields = (rows) => el('dl', { class: 'fields' }, rows.filter(Boolean).flatMap(([name, value]) => [el('dt', {}, name), el('dd', {}, value === '' || value === null || value === undefined ? el('span', { class: 'none' }, 'n/a') : value)]));
 const mac = (value) => (value ? el('span', { class: 'mono' }, value) : '');
+const keyLabel = (hs) => (hs.kind === 'pmkid'
+  ? 'PMKID captured — open this device to crack it'
+  : `WPA handshake captured${hs.clients ? ` · ${plural(hs.clients, 'client')}` : ''} — open this device to crack it`);
+const nameWithKey = (d, hs) => el('span', { class: 'has-key', title: keyLabel(hs) }, icon('key'), el('span', {}, d.name || d.mac));
+
+async function runCrack(key, button, status) {
+  button.disabled = true;
+  status.textContent = 'Exporting the handshake…';
+  try {
+    const response = await fetch('/api/crack', {
+      method: 'POST', headers: { 'X-Kismet-GUI': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ key }),
+    });
+    const body = await response.json().catch(() => null);
+    if (!response.ok || !body || body.error) throw new Error(body?.error ?? `The dashboard returned HTTP ${response.status}.`);
+    status.textContent = `Opened Terminal. Run the command there to crack ${body.ssid}.`;
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
 
 function openDevice(key, name) {
   openWindow('device', name || 'Device', 560, (win) => {
@@ -383,12 +406,16 @@ function openDevice(key, name) {
     const note = el('p', { class: 'muted' }, 'Loading…');
     const slots = { info: el('div'), signal: el('div'), packets: el('div'), wifi: el('div'), seen: el('div') };
     const wifi = el('details', { open: true, hidden: true }, el('summary', {}, 'Wi-Fi'), slots.wifi);
+    const crackStatus = el('span', { class: 'muted' });
+    const crackButton = el('button', { type: 'button', class: 'primary', onclick: () => runCrack(key, crackButton, crackStatus) });
+    const crackBar = el('div', { class: 'crackbar', hidden: true }, icon('key'),
+      el('span', { class: 'crack-text' }), el('span', { class: 'spacer' }), crackButton, crackStatus);
     const body = el('div', { class: 'group', hidden: true },
       el('details', { open: true }, el('summary', {}, 'Device info'), slots.info),
       el('details', { open: true }, el('summary', {}, 'Signal'), slots.signal, el('p', { class: 'caption' }, 'Past minute'), signal.node),
       el('details', { open: true }, el('summary', {}, 'Packets'), slots.packets, packets.node), wifi,
       el('details', { open: true }, el('summary', {}, 'Seen by'), slots.seen));
-    win.content.append(note, body);
+    win.content.append(note, crackBar, body);
     let drawn = '';
     const loop = poll(async () => {
       let d;
@@ -399,6 +426,13 @@ function openDevice(key, name) {
       }
       note.hidden = true;
       body.hidden = false;
+      const hs = handshakes[key];  // Not part of d, so update it outside the change guard below.
+      crackBar.hidden = !hs;
+      if (hs) {
+        crackBar.querySelector('.crack-text').textContent = hs.kind === 'pmkid'
+          ? 'PMKID captured' : `WPA handshake captured${hs.clients ? ` · ${plural(hs.clients, 'client')}` : ''}`;
+        crackButton.textContent = hs.kind === 'pmkid' ? 'Crack PMKID' : 'Crack handshake';
+      }
       const now = state?.time ?? Date.now() / 1000;
       packets.set(d.packet_history);
       signal.set(d.signal.minute);
@@ -643,7 +677,9 @@ const devices = new Table({
   placeholder: 'Search devices', open: (d) => openDevice(d.key, d.name),
   columns: [
     { id: 'phy', sort: false, width: 36, mark: (d) => d.phy, value: (d) => phyIcon(d.phy) },
-    { id: 'name', name: 'Name', width: 150, grow: true, value: (d) => d.name || d.mac },
+    { id: 'name', name: 'Name', width: 150, grow: true,
+      mark: (d) => `${handshakes[d.key]?.kind || ''}|${d.name || d.mac}`,
+      value: (d) => (handshakes[d.key] ? nameWithKey(d, handshakes[d.key]) : (d.name || d.mac)) },
     { id: 'type', name: 'Type', width: 100, level: 2, value: (d) => d.type },
     { id: 'crypt', name: 'Encryption', width: 180, level: 3, value: (d) => d.crypt },
     { id: 'signal', name: 'Signal', width: 84, right: true, down: true, value: (d) => dbm(d.signal) },
@@ -780,3 +816,4 @@ poll(async () => {
   } catch (error) { if (!stopped) connection(false, error.message); }
 }, 2000);
 poll(async () => { try { addMessages((await api('messages')).rows); } catch { /* the banner reports it */ } }, 2000);
+poll(async () => { try { handshakes = (await api('handshakes')).targets ?? {}; } catch { /* the banner reports it */ } }, 5000);

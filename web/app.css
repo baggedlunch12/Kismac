@@ -173,6 +173,13 @@ summary { cursor: pointer; font-weight: 600; margin-bottom: .4rem; }
 .swatch::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-right: .4em; border-radius: 50%; vertical-align: -.05em; background: hsl(var(--h) var(--s) 50%); }
 .actions { display: flex; justify-content: flex-end; gap: .5rem; }
 .primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.has-key { display: inline-flex; align-items: center; gap: .3em; min-width: 0; }
+.has-key > span { overflow: hidden; text-overflow: ellipsis; }
+.has-key .icon { color: var(--accent); width: 1em; height: 1em; }
+.crackbar { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin-top: .6rem; padding: .5rem .6rem; border: 1px solid var(--accent); border-radius: 8px; background: var(--soft); }
+.crackbar > .icon { color: var(--accent); }
+.crackbar .crack-text { font-weight: 600; }
+.crackbar .muted { flex-basis: 100%; }
 
 @media (max-width: 1150px) { .overview { grid-template-columns: repeat(3, minmax(0, 1fr)); } .card.dial { grid-column: 1 / -1; } }
 @media (max-width: 700px) {
