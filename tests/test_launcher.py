@@ -204,6 +204,31 @@ class WifiRestoreTests(unittest.TestCase):
             launch.restore_wifi(('en0', True, 'Example network'))
         self.assertEqual(command.call_args.args, ('-setairportnetwork', 'en0', 'Example network'))
 
+    def restore_unnamed(self, answers):
+        """Restore Wi-Fi when macOS hides network names; returns what was printed."""
+        output = io.StringIO()
+        with patch.object(launch, 'network_command') as command, \
+             patch.object(launch, 'has_address', side_effect=answers), \
+             patch.object(launch.time, 'sleep'), contextlib.redirect_stdout(output):
+            launch.restore_wifi(('en0', True, None))
+        self.assertEqual(command.call_count, 2)  # power off and on; no guessing at a network
+        return output.getvalue()
+
+    def test_hidden_network_name_is_confirmed_by_address(self):
+        message = self.restore_unnamed([False] * 7 + [True])
+        self.assertIn('Wi-Fi reconnected.', message)
+        self.assertNotIn('could not be confirmed', message)
+
+    def test_no_address_is_not_called_reconnected(self):
+        message = self.restore_unnamed([False] * 20)
+        self.assertIn('could not be confirmed', message)
+        self.assertNotIn('Wi-Fi reconnected', message)
+
+    def test_address_check(self):
+        for output, expected in (('192.168.1.20\n', True), ('169.254.7.9\n', False), ('', False)):
+            with patch.object(launch.subprocess, 'run', return_value=Mock(stdout=output)):
+                self.assertEqual(launch.has_address('en0'), expected, output)
+
     def test_originally_off_stays_off(self):
         with patch.object(launch, 'network_command') as command:
             launch.restore_wifi(('en0', False, None))

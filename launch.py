@@ -45,6 +45,15 @@ def current_network(interface):
     return None
 
 
+def has_address(interface):
+    """Whether the network gave this interface an address (macOS may hide the network's name)."""
+    result = subprocess.run(['/usr/sbin/ipconfig', 'getifaddr', interface], capture_output=True,
+                            text=True, timeout=15)
+    address = result.stdout.strip()
+    # macOS assigns itself a 169.254 address when no network answers.
+    return bool(address) and not address.startswith('169.254.')
+
+
 def remember_wifi(source):
     interface = source.split(':', 1)[0]
     try:
@@ -83,11 +92,13 @@ def restore_wifi(state):
             time.sleep(1)
         finally:
             network_command('-setairportpower', interface, 'on')
-        for _ in range(6):
+        for _ in range(6 if ssid else 20):
             time.sleep(1)
-            connected = current_network(interface)
-            if connected and (ssid is None or connected == ssid):
-                print('Wi-Fi reconnected' + (' to the previous network.' if ssid else '.'))
+            if ssid and current_network(interface) == ssid:
+                print('Wi-Fi reconnected to the previous network.')
+                return
+            if not ssid and has_address(interface):
+                print('Wi-Fi reconnected.')
                 return
         if ssid:
             # No password is read or stored by this app; macOS uses its saved network.
