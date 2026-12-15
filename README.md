@@ -1,12 +1,13 @@
 # Kismac
 
-Read-only [Kismet](https://www.kismetwireless.net/) dashboards for macOS: one in
-the terminal, one in your browser. Both use the same launcher, login, and Wi-Fi
-handling. Python 3.9+ is required; there are no third-party packages to install.
+A Mac launcher for [Kismet](https://www.kismetwireless.net/). Open it like any other
+app and it starts Kismet, chooses a supported USB Wi-Fi adapter or internal Wi-Fi, and
+opens a dashboard in your browser. Quit it and it stops Kismet and turns Wi-Fi back on.
 
-Kismet does the capturing and has its own web UI, which works without Kismac. Kismac
-adds a Mac app that starts and stops Kismet, chooses a USB or internal Wi-Fi adapter,
-and turns Wi-Fi back on when you quit.
+Kismet does the capturing and has its own web UI, which works without Kismac. Kismac's
+dashboards, one in the browser and one in the terminal, are simpler and read-only.
+
+Kismac needs Kismet and Python 3.9 or newer. It uses no third-party Python packages.
 
 This is an independent project, not affiliated with Kismet or the older KisMAC app.
 
