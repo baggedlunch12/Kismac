@@ -203,13 +203,14 @@ you are authorized to test, nothing more.
 ## FAQ
 
 **Is this related to the old KisMAC / KisMAC2?**
-No. Those are standalone wireless tools with their own capture engine. Kismac does
-not sniff anything itself; it launches Kismet and shows what Kismet reports.
+No. Those are standalone wireless tools with their own capture engine, built for
+old Mac OS X and now archived and abandoned. Kismac does not sniff anything itself;
+it launches Kismet and shows what Kismet reports.
 
-**Why not just use KisMAC2?**
-It is a separate project, and its capture on recent macOS and Apple Silicon is
-unreliable. Kismet is actively maintained and ships userspace USB Wi-Fi drivers
-(2026-10-R1 and later), so Kismac builds on Kismet instead.
+**Why not just use KisMAC / KisMAC2?**
+They are dead — archived projects that targeted old Mac OS X, so they are not a real
+option on a current Mac. Kismet is actively maintained and ships userspace USB Wi-Fi
+drivers (2026-10-R1 and later), so Kismac builds on Kismet instead.
 
 **Why not just run kismet-git for the new web UI?**
 You can, and then you have the real thing. Kismac is for staying on the stable
