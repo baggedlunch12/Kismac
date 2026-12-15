@@ -203,19 +203,19 @@ you are authorized to test, nothing more.
 ### In Kismet's own web UI (Linux too)
 
 The steps above use Kismac's dashboard, which is handy on macOS. On Linux — or any time
-you use Kismet's own web UI — there's a small plugin in [`plugins/kismac-crack`](plugins/kismac-crack)
-that adds the same idea directly to Kismet's device details: on any network with a
-handshake or PMKID, a **Crack** panel shows the ready-to-run `hcxpcapngtool` and
-`hashcat` commands next to Kismet's existing pcap download. It is pure JavaScript and
-works wherever Kismet's web UI runs.
+you use Kismet's own web UI — there's a companion plugin,
+[**Catnip**](https://github.com/baggedlunch12/Catnip), that adds the same idea directly
+to Kismet's device details: on any network with a handshake or PMKID, a **Crack** panel
+shows the ready-to-run `hcxpcapngtool` and `hashcat` commands next to Kismet's existing
+pcap download. It is pure JavaScript and works wherever Kismet's web UI runs.
 
 ```sh
 mkdir -p ~/.kismet/plugins
-cp -R plugins/kismac-crack ~/.kismet/plugins/kismac-crack   # then restart Kismet
+git clone https://github.com/baggedlunch12/Catnip.git ~/.kismet/plugins/catnip   # then restart Kismet
 ```
 
 Like the command above, it does not crack anything for you; it stages the commands and
-you run hashcat with your own wordlist. See its [README](plugins/kismac-crack/README.md).
+you run hashcat with your own wordlist.
 
 ## FAQ
 
