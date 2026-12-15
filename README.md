@@ -196,9 +196,13 @@ supply a wordlist and run the command yourself. Install the tools with:
 brew install hashcat hcxtools
 ```
 
+**You also need a wordlist.** Neither Kismac nor hashcat ships one — point the `hashcat`
+command at your own password list (e.g. `rockyou.txt`, or one you've built) in place of
+`wordlist.txt`.
+
 Cracking succeeds only against a complete, clean handshake and a wordlist that contains
-the password; a weak or partial capture yields no result. This recovers a pre-shared key
-you are authorized to test, nothing more.
+the password; a weak or partial capture, or no wordlist, yields no result. This recovers
+a pre-shared key you are authorized to test, nothing more.
 
 ### In Kismet's own web UI (Linux too)
 
