@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.DS_Store
+
+# Captures and logs hold private data
+*.kismet
+*.kismet-journal
+*.pcap
+*.pcapng
+*.log

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kismet</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <button id="menu-button" class="icon-button" aria-label="Menu" aria-haspopup="menu" aria-expanded="false"></button>
+    <div id="menu" class="menu" role="menu" hidden></div>
+    <div class="brand">
+      <span id="connection" class="connection" role="status" title="Connecting"></span>
+      <h1>Kismet</h1>
+      <span id="server-name" class="muted"></span>
+    </div>
+    <div id="ribbon" class="ribbon"></div>
+  </header>
+  <p id="banner" class="banner" role="alert" hidden></p>
+  <main>
+    <section class="pane" id="main">
+      <div id="tabs" class="tabs" role="tablist" aria-label="Views"></div>
+      <div id="bodies" class="bodies"></div>
+    </section>
+    <div id="split" class="split" title="Drag to resize messages"></div>
+    <section class="pane" id="bottom" aria-label="Messages">
+      <div class="tabs"><h2>Messages</h2><span class="spacer"></span>
+        <button id="minimize" class="icon-button" aria-label="Minimize messages"></button></div>
+      <ol id="messages" class="messages"></ol>
+    </section>
+  </main>
+  <div id="tip" class="tip" hidden></div>
+</body>
+</html>
