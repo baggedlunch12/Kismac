@@ -21,6 +21,7 @@ import kismet_web
 import keychain
 
 SERVER = 'http://127.0.0.1:2501'
+USB_HELPER, MAC_HELPER = 'kismet_cap_usbwifi', 'kismet_cap_osx_corewlan_wifi'
 
 
 def network_command(*args):
@@ -135,9 +136,9 @@ def find_program(name):
     return found
 
 
-def capture_interfaces():
-    """Wi-Fi interfaces Kismet's macOS capture helper can open, or None if it cannot say."""
-    helper = find_program('kismet_cap_osx_corewlan_wifi')
+def capture_interfaces(program):
+    """Interfaces one of Kismet's capture helpers can open, or None if it cannot say."""
+    helper = find_program(program)
     if not helper:
         return None
     try:
@@ -145,9 +146,11 @@ def capture_interfaces():
                                 stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         return None
-    if 'supported data sources' not in result.stdout + result.stderr:
-        return None
-    return re.findall(r'^\s+(\S+) \(osxcorewlan\)', result.stdout + result.stderr, re.MULTILINE)
+    # Each line is "    interface:flags (hardware) [id]"; all but the interface are optional.
+    found, heading, listing = (result.stdout + result.stderr).partition('supported data sources:\n')
+    if not heading:
+        return [] if 'No supported data sources' in found else None
+    return re.findall(r'^ {4}([\w.\-]+)', listing, re.MULTILINE)
 
 
 def plugged_in_adapters():
@@ -165,18 +168,25 @@ def plugged_in_adapters():
 def auto_source():
     """Prefer a USB Wi-Fi adapter Kismet can capture with; otherwise use internal Wi-Fi."""
     internal = internal_wifi()
-    usable = capture_interfaces()
-    external = [name for name in usable or [] if name != internal]
-    if internal and external:
-        print('Using USB Wi-Fi adapter (%s). Internal Wi-Fi stays connected.' % external[0], flush=True)
-        return external[0] + ':name=USB'
+    # Kismet 2026-10-R1 and newer bring their own USB drivers; older ones rely on macOS.
+    bundled = capture_interfaces(USB_HELPER)
+    if bundled:
+        choice, source = bundled[0], bundled[0] + ':type=usbwifi,name=USB'
+    else:
+        external = [name for name in capture_interfaces(MAC_HELPER) or [] if internal and name != internal]
+        choice = external[0] if external else None
+        source = external[0] + ':name=USB' if external else None
+    if source:
+        print('Using USB Wi-Fi adapter (%s). Internal Wi-Fi stays connected.' % choice, flush=True)
+        return source
     if not internal:
         raise ValueError('Could not identify internal Wi-Fi. Specify --source explicitly.')
-    plugged = plugged_in_adapters()
-    if plugged:
-        print('USB adapter found (%s), but macOS has no driver that lets Kismet capture with it.' % ', '.join(plugged))
-    elif usable is None:
-        print('Could not check for USB Wi-Fi adapters.')
+    plugged = ', '.join(plugged_in_adapters())
+    if plugged and find_program(USB_HELPER):
+        print('USB adapter found (%s), but Kismet cannot capture with it.' % plugged)
+    elif plugged:
+        print('USB adapter found (%s), but this Kismet has no USB Wi-Fi drivers. '
+              'Version 2026-10-R1 or newer may support it.' % plugged)
     else:
         print('No USB Wi-Fi adapter found.')
     print('Using internal Wi-Fi (%s).' % internal, flush=True)

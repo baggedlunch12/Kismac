@@ -18,45 +18,63 @@ class LauncherTests(unittest.TestCase):
 
     PORTS = 'Hardware Port: Ethernet\nDevice: en4\n\nHardware Port: Wi-Fi\nDevice: en0\n\n'
 
-    def choose(self, usable, plugged=(), ports=PORTS):
+    def choose(self, bundled=None, usable=('en0',), plugged=(), ports=PORTS):
+        """bundled: what Kismet's own USB drivers list, or None when it has none."""
+        listings = {launch.USB_HELPER: bundled, launch.MAC_HELPER: usable}
         output = io.StringIO()
         with patch.object(launch, 'network_command', return_value=ports), \
-             patch.object(launch, 'capture_interfaces', return_value=usable), \
+             patch.object(launch, 'capture_interfaces', side_effect=listings.get), \
+             patch.object(launch, 'find_program', return_value=None if bundled is None else '/test/helper'), \
              patch.object(launch, 'plugged_in_adapters', return_value=list(plugged)), \
              contextlib.redirect_stdout(output):
             return launch.auto_source(), output.getvalue()
 
-    def test_usable_usb_adapter_is_preferred(self):
-        source, message = self.choose(['en0', 'en7'], ['AWUS036ACM'])
-        self.assertEqual(source, 'en7:name=USB')
-        self.assertIn('USB', message)
+    def test_kismet_usb_driver_is_preferred(self):
+        source, message = self.choose(['mt76x2-0'], ['en0', 'en7'])
+        self.assertEqual(source, 'mt76x2-0:type=usbwifi,name=USB')
+        self.assertIn('stays connected', message)
+
+    def test_kismet_usb_driver_works_without_internal_wifi(self):
+        source, _ = self.choose(['mt7921-0'], [], ports='Hardware Port: Ethernet\nDevice: en4\n')
+        self.assertEqual(source, 'mt7921-0:type=usbwifi,name=USB')
+
+    def test_adapter_with_macos_driver_is_used_next(self):
+        for bundled in (None, []):
+            self.assertEqual(self.choose(bundled, ['en0', 'en7'])[0], 'en7:name=USB')
 
     def test_internal_is_used_without_usb_adapter(self):
-        source, message = self.choose(['en0'])
-        self.assertEqual(source, 'en0:name=Internal')
-        self.assertIn('No USB Wi-Fi adapter', message)
+        for bundled, usable in ((None, ['en0']), ([], ['en0']), (None, None)):
+            source, message = self.choose(bundled, usable)
+            self.assertEqual(source, 'en0:name=Internal')
+            self.assertIn('No USB Wi-Fi adapter', message)
 
-    def test_usb_adapter_without_driver_falls_back_and_says_why(self):
-        source, message = self.choose(['en0'], ['AWUS036ACM'])
+    def test_skipped_adapter_is_explained(self):
+        source, message = self.choose(None, plugged=['AWUS036ACM'])
         self.assertEqual(source, 'en0:name=Internal')
-        self.assertIn('AWUS036ACM', message)
-        self.assertIn('no driver', message)
-
-    def test_failed_check_falls_back_and_says_so(self):
-        source, message = self.choose(None)
+        self.assertRegex(message, 'AWUS036ACM.*2026-10-R1')
+        source, message = self.choose([], plugged=['AWUS036ACM'])
         self.assertEqual(source, 'en0:name=Internal')
-        self.assertIn('Could not check', message)
+        self.assertRegex(message, 'AWUS036ACM.*cannot capture')
 
     def test_unknown_internal_wifi_is_an_error(self):
         with self.assertRaisesRegex(ValueError, 'Specify --source'):
-            self.choose(['en0'], ports='Hardware Port: Ethernet\nDevice: en4\n')
+            self.choose(ports='Hardware Port: Ethernet\nDevice: en4\n')
 
     def test_capture_helper_listing_is_parsed(self):
-        listing = 'osxcorewlanwifi supported data sources:\n    en0 (osxcorewlan)\n    en7 (osxcorewlan)\n'
-        for output, expected in ((listing, ['en0', 'en7']), ('unknown option', None)):
-            with patch.object(launch, 'find_program', return_value='/test/helper'), \
-                 patch.object(launch.subprocess, 'run', return_value=Mock(stdout=output, stderr='')):
-                self.assertEqual(launch.capture_interfaces(), expected)
+        for output, expected in (
+                ('osxcorewlanwifi supported data sources:\n    en0 (osxcorewlan)\n    en7 (osxcorewlan)\n', ['en0', 'en7']),
+                ('usbwifi supported data sources:\n    mt76x2-0 (MediaTek MT7612U)\n', ['mt76x2-0']),
+                ('usbwifi supported data sources:\n    mt7921-0:flag=1 (MT7921AU) [usb:1]\n    rtw8814a-0\n', ['mt7921-0', 'rtw8814a-0']),
+                ('usbwifi - No supported data sources found...\n', []),
+                ('unknown option', None)):
+            with self.subTest(output=output), \
+                 patch.object(launch, 'find_program', return_value='/test/helper'), \
+                 patch.object(launch.subprocess, 'run', return_value=Mock(stdout='', stderr=output)):
+                self.assertEqual(launch.capture_interfaces('helper'), expected)
+
+    def test_missing_capture_helper(self):
+        with patch.object(launch, 'find_program', return_value=None):
+            self.assertIsNone(launch.capture_interfaces('helper'))
 
     def test_usb_inventory_problems_never_stop_the_launch(self):
         for output in (b'', b'not a plist', launch.plistlib.dumps({'unexpected': 'format'})):

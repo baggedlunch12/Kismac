@@ -30,7 +30,10 @@ works with older servers (tested with 2025-09-R1):
 Keys: `/` searches, Up/Down or `j`/`k` select a row, Enter opens it, Space pauses
 the list, and Escape closes the front window.
 
-It does not have Kismet's Map, Insights, Ethernet, or device-rule screens.
+It does not have Kismet's Map, Insights, Ethernet, or device-rule screens. If your
+Kismet already includes the [new web UI](https://www.kismetwireless.net/docs/readme/webui/webui_intro/)
+(at http://localhost:2501), that one does more; this dashboard is mainly useful with
+older versions.
 
 **Closing the browser tab does not stop capture.** Use **Stop dashboard** in the
 menu, press Ctrl-C in Terminal, or close the Terminal window.
@@ -53,11 +56,16 @@ interface: a USB adapter if Kismet can capture with it, or internal Wi-Fi if not
 It prints which one it chose. Capturing on internal Wi-Fi disconnects this Mac
 from its network until you quit.
 
-A USB adapter counts only if macOS has a driver that offers it to Kismet. Most
-(including Alfa adapters) have none on current macOS; the launcher then says it
-found the adapter and uses internal Wi-Fi. To see what Kismet can use, run
-`kismet_cap_osx_corewlan_wifi --list`. To use an unsupported adapter, plug it into
-a Linux machine running Kismet and connect with `--server`.
+USB capture needs Kismet 2026-10-R1 or newer, which includes its own drivers for
+many MediaTek and Realtek adapters, such as the Alfa AWUS036ACM and AWUS1900. It
+works without root access, and internal Wi-Fi stays connected. See Kismet's
+[supported adapters](https://www.kismetwireless.net/docs/readme/datasources/wifi-usb-userspace/);
+it notes that most Realtek models are untested on macOS. To see what your Kismet
+can use, run `kismet_cap_usbwifi --list`.
+
+If an adapter is plugged in but unusable, the launcher says why and uses internal
+Wi-Fi. Another option is to plug it into a Linux machine running Kismet and
+connect with `--server`.
 
 With a source selected, it starts Kismet in the background, waits for the server,
 uses your saved Keychain password (default username `kismet`), and opens the dashboard.
@@ -105,8 +113,7 @@ automatically selected adapter. Add `--web` for the web dashboard.
 `start kismet --source en0:name=Internal` overrides detection. The shortcut stores
 no password. Open a new Terminal or run `source ~/.zshrc` to load the shortcut.
 
-An alternate source must be supported by the local Kismet installation; this
-does not add macOS support for USB adapters.
+An alternate source must be supported by the local Kismet installation.
 
 ## Try the demo
 
