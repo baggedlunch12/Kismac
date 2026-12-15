@@ -136,9 +136,10 @@ class Client:
 
     def fetch(self, page, query, sort):
         payload = {'fields': FIELDS, 'colmap': {'0': [SORTS[sort][1]]}, 'datatable': True}
+        # Kismet's 'asc' puts the largest first, so everything but Name asks for 'asc'.
         form = {'json': json.dumps(payload), 'start': page * PAGE_SIZE,
                 'length': PAGE_SIZE, 'draw': 1, 'search[value]': query,
-                'order[0][column]': 0, 'order[0][dir]': 'asc' if sort == 3 else 'desc'}
+                'order[0][column]': 0, 'order[0][dir]': 'desc' if sort == 3 else 'asc'}
         request = urllib.request.Request(self.url + '/devices/views/all/devices.json',
                                          urllib.parse.urlencode(form).encode(), self.headers)
         try:

@@ -39,6 +39,15 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(total, 81)
         self.assertEqual(len(rows), 1)
 
+    def test_sort_directions_match_kismet(self):
+        # In Kismet 'asc' is largest first: newest, strongest and busiest on top, names A to Z.
+        for sort, direction in enumerate(('asc', 'asc', 'asc', 'desc')):
+            client = Client('http://localhost:2501')
+            client.opener.open = Mock(return_value=io.BytesIO(b'{"data": [], "recordsFiltered": 0}'))
+            client.fetch(0, '', sort)
+            form = urllib.parse.parse_qs(client.opener.open.call_args.args[0].data.decode())
+            self.assertEqual(form['order[0][dir]'], [direction])
+
     def test_bad_auth_has_useful_error(self):
         client = Client('http://localhost:2501')
         client.opener.open = Mock(side_effect=urllib.error.HTTPError('', 401, '', {}, None))

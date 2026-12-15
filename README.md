@@ -42,7 +42,7 @@ until you quit, because internal Wi-Fi is used for capture. The app asks first; 
 ## Web dashboard
 
 Its look follows the web UI that Kismet introduced after 2026-10-R1, but it also
-works with older servers (tested with 2025-09-R1):
+works with releases that lack it (tested with 2025-09-R1 and 2026-10-R1):
 
 - **Overview**: devices by hour, device and packet history, strongest devices,
   busiest channels, and data sources.
@@ -176,7 +176,3 @@ python3 -m unittest discover -s tests -v
 
 Tests cover request format, pagination, authentication, malformed responses,
 demo filtering, signal extraction, adapter selection, and web access control.
-
-Known issue: Kismet reverses the sort direction in the request style the terminal
-dashboard uses, so its lists are sorted backwards on a live server. The web
-dashboard is not affected.
