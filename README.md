@@ -4,14 +4,20 @@ Read-only [Kismet](https://www.kismetwireless.net/) dashboards for macOS: one in
 the terminal, one in your browser. Both use the same launcher, login, and Wi-Fi
 handling. Python 3.9+ is required; there are no third-party packages to install.
 
+Kismet does the capturing and has its own web UI, which works without Kismac. Kismac
+adds a Mac app that starts and stops Kismet, chooses a USB or internal Wi-Fi adapter,
+and turns Wi-Fi back on when you quit.
+
 This is an independent project, not affiliated with Kismet or the older KisMAC app.
 
 ## Install
 
-Install Kismet first, and follow its notes on capture permissions:
+Install Kismet first, then let it capture with internal Wi-Fi. The second command asks
+for your Mac password; type `y` to confirm. Run it again after every Kismet upgrade.
 
 ```sh
 brew install kismetwireless/kismet/kismet
+sudo "$(brew --prefix)/bin/kismet_macos_configure_suid"
 git clone https://github.com/baggedlunch12/Kismac.git
 ```
 
@@ -56,10 +62,10 @@ works with releases that lack it (tested with 2025-09-R1 and 2026-10-R1):
 Keys: `/` searches, Up/Down or `j`/`k` select a row, Enter opens it, Space pauses
 the list, and Escape closes the front window.
 
-It does not have Kismet's Map, Insights, Ethernet, or device-rule screens. If your
-Kismet already includes the [new web UI](https://www.kismetwireless.net/docs/readme/webui/webui_intro/)
-(at http://localhost:2501), that one does more; this dashboard is mainly useful with
-older versions.
+It does not have Kismet's Map, Insights, Ethernet, or device-rule screens. The
+[new UI itself](https://www.kismetwireless.net/docs/readme/webui/webui_intro/) does more. As of
+December 2026 it is in Kismet's development version (`kismet-git` in Homebrew), not yet in
+a numbered release, and opens at http://localhost:2501 while Kismet is running.
 
 **Closing the browser tab does not stop capture.** Use **Stop dashboard** in the
 menu or quit Kismac from the Dock. If you started it in Terminal, Ctrl-C or closing
@@ -81,7 +87,8 @@ USB capture needs Kismet 2026-10-R1 or newer, which includes its own drivers for
 many MediaTek and Realtek adapters, such as the Alfa AWUS036ACM and AWUS1900. It
 works without root access, and internal Wi-Fi stays connected. See Kismet's
 [supported adapters](https://www.kismetwireless.net/docs/readme/datasources/wifi-usb-userspace/);
-it notes that most Realtek models are untested on macOS. To see what your Kismet
+it notes that most Realtek models are untested on macOS. Kismac itself has been tested
+with internal Wi-Fi, but not yet with a real USB adapter. To see what your Kismet
 can use, run `kismet_cap_usbwifi --list`.
 
 If an adapter is plugged in but unusable, the launcher says why and uses internal
@@ -176,3 +183,7 @@ python3 -m unittest discover -s tests -v
 
 Tests cover request format, pagination, authentication, malformed responses,
 demo filtering, signal extraction, adapter selection, and web access control.
+
+## License
+
+[MIT](LICENSE). Kismet is a separate program under its own license (GPL-2).

@@ -50,7 +50,7 @@ class ClientTests(unittest.TestCase):
 
     def test_bad_auth_has_useful_error(self):
         client = Client('http://localhost:2501')
-        client.opener.open = Mock(side_effect=urllib.error.HTTPError('', 401, '', {}, None))
+        client.opener.open = Mock(side_effect=urllib.error.HTTPError('', 401, '', {}, io.BytesIO()))
         with self.assertRaisesRegex(ValueError, 'Authentication failed'):
             client.fetch(0, '', 0)
 
