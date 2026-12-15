@@ -6,14 +6,40 @@ handling. Python 3.9+ is required; there are no third-party packages to install.
 
 This is an independent project, not affiliated with Kismet or the older KisMAC app.
 
-## Web dashboard
+## Install
 
-Double-click **Start Kismet Web.command** in Finder, or run:
+Install Kismet first, and follow its notes on capture permissions:
 
 ```sh
-./'Start Kismet Web.command'          # start or join Kismet, then open the browser
-./'Start Kismet Web.command' --demo   # simulated devices; no Kismet needed
+brew install kismetwireless/kismet/kismet
+git clone https://github.com/baggedlunch12/Kismac.git
 ```
+
+Then double-click **Install Kismac.command** in the Kismac folder. It builds Kismac.app
+in Applications and adds the `kismac` command. Run it again after updating.
+
+## Start
+
+Open **Kismac** from Applications, Spotlight, or the Dock. The dashboard opens in your
+browser with no Terminal window. Click the Dock icon to reopen a closed tab, and quit
+Kismac to stop capturing.
+
+Or use Terminal:
+
+| Command | What it does |
+| --- | --- |
+| `kismac` | Open the web dashboard |
+| `kismac terminal` | Open the terminal dashboard |
+| `kismac demo` | Try the web dashboard with simulated devices |
+| `kismac demo terminal` | Try the terminal dashboard with simulated devices |
+| `kismac password` | Save your Kismet password in Keychain |
+| `kismac help` | Show every command and option |
+
+**Starting Kismac without a supported USB adapter disconnects this Mac from Wi-Fi**
+until you quit, because internal Wi-Fi is used for capture. The app asks first; the
+`kismac` command prints a notice and continues.
+
+## Web dashboard
 
 Its look follows the web UI that Kismet introduced after 2026-10-R1, but it also
 works with older servers (tested with 2025-09-R1):
@@ -36,20 +62,15 @@ Kismet already includes the [new web UI](https://www.kismetwireless.net/docs/rea
 older versions.
 
 **Closing the browser tab does not stop capture.** Use **Stop dashboard** in the
-menu, press Ctrl-C in Terminal, or close the Terminal window.
+menu or quit Kismac from the Dock. If you started it in Terminal, Ctrl-C or closing
+the window works too.
 
 The page is served only to this Mac, on port 2502 or another free port (choose one
-with `--port`). The link holds a private key that changes every launch, so open the
-newest link printed in Terminal. Your Kismet password or token never reaches the
-browser. Other options, such as `--server` and `--user`, work as described below.
+with `--port`). The link holds a private key that changes every launch. If an old tab
+says its link expired, click Kismac in the Dock or use the newest link printed in
+Terminal. Your Kismet password or token never reaches the browser.
 
-## Terminal dashboard
-
-Double-click **Start Kismet.command** in Finder, or run it from Terminal:
-
-```sh
-./'Start Kismet.command'
-```
+## How starting and stopping works
 
 The launcher reuses an existing local Kismet server. Otherwise it picks a Wi-Fi
 interface: a USB adapter if Kismet can capture with it, or internal Wi-Fi if not.
@@ -68,18 +89,16 @@ Wi-Fi. Another option is to plug it into a Linux machine running Kismet and
 connect with `--server`.
 
 With a source selected, it starts Kismet in the background, waits for the server,
-uses your saved Keychain password (default username `kismet`), and opens the dashboard.
-If no password is saved or Keychain access is unavailable, it prompts instead.
+logs in with your saved Keychain password (default username `kismet`), and opens the
+dashboard. If no password is saved or Keychain access is unavailable, it asks for one.
 If your account has not been set up, it asks you to visit the local Kismet web
-page first. Quit with `q` to stop both the dashboard and its background server.
-After a managed internal capture ends (including Ctrl-C, startup errors, and closing
-the Terminal window), the
-launcher stops Kismet, cycles Wi-Fi power, and attempts to rejoin the network
+page first. Quitting stops both the dashboard and its background server.
+After a managed internal capture ends, however you quit, the launcher stops Kismet, cycles Wi-Fi power, and attempts to rejoin the network
 used before capture. It uses macOS's saved credentials without reading or saving
 your Wi-Fi password. If macOS hides the network name, it relies on auto-join.
 It reports when reconnection cannot be confirmed. Wi-Fi that was originally off
-is left off. Existing/remote servers do not trigger Wi-Fi restoration. Force-killing
-the launcher prevents this cleanup; use `q` or Ctrl-C for a normal exit.
+is left off. Existing/remote servers do not trigger Wi-Fi restoration. Force-quitting
+the app is cleaned up too; killing its `launch.py` process is not.
 
 Kismet must already be installed and its macOS capture helper permissions set.
 If Kismet is already running on port 2501, the launcher uses that server and
@@ -89,82 +108,35 @@ Server readiness does not guarantee the radio is capturing successfully.
 Server output is saved to `~/Library/Application Support/Kismet Terminal/server.log`
 and replaced on each managed launch. Packet/database recording is disabled for
 launcher-managed sessions. Your Kismet configuration and account remain managed
-by Kismet. Ordinary login prompts do not save credentials; use the commands below
-to explicitly save or remove your Kismet password.
+by Kismet. Your Kismet password is saved only if you choose **Save and Connect** in
+the app or run `kismac password`.
 
-Optional arguments:
+`--source en0:name=Internal` overrides the automatic choice of adapter. The source must
+be one your Kismet installation supports.
 
-```sh
-./'Start Kismet.command' --user your-username
-./'Start Kismet.command' --source 'en0:name=Internal'
-./'Start Kismet.command' --demo
-```
-
-The `start kismet` shell shortcut supports the same options. Add
-`source /path/to/Kismac/start-kismet.zsh` to `~/.zshrc`, then:
+## Passwords and other servers
 
 ```sh
-start kismet --demo
-start kismet --server http://your-linux-host:2501
+kismac password                              # save or update your password in Keychain
+kismac password forget                       # remove it
+kismac --server https://your-server:2501     # use Kismet on another machine
+kismac terminal --user your-username
 ```
 
-`start kismet` alone connects to a running local server or starts one with the
-automatically selected adapter. Add `--web` for the web dashboard.
-`start kismet --source en0:name=Internal` overrides detection. The shortcut stores
-no password. Open a new Terminal or run `source ~/.zshrc` to load the shortcut.
+Passwords are never saved in files or on the command line. Localhost and 127.0.0.1
+share one saved login; other servers are stored separately (add `--server` to the
+password commands). macOS may ask permission to use the Keychain item.
 
-An alternate source must be supported by the local Kismet installation.
+To use an API token instead, set `KISMET_API_KEY`; the `readonly` role is enough, and
+it takes precedence over a password. For remote connections, use HTTPS or an SSH
+tunnel: plain HTTP does not encrypt credentials or device information.
 
-## Try the demo
+## Terminal dashboard
 
-Open Terminal, change into this folder, and run:
-
-```sh
-python3 kismet_tui.py --demo
-```
-
-The demo contains 126 fictional devices with changing signal and packet values.
-Use a terminal at least 90 columns wide and 24 rows tall for the full table.
-The device table has borders, separate columns, and right-aligned numbers.
-Column widths adapt when you resize the terminal; band appears at 102 columns
-and manufacturer at 126. Long values are shortened with an ellipsis; press Enter
-to inspect a selected device's details.
-Band shows 2.4 GHz, 5 GHz, or 6 GHz based on Kismet's observed frequency in kHz.
-Missing frequencies show Unknown, and frequencies outside those ranges show Other.
-The protocol remains available in device details. Band describes the observed
-frequency, not every band or 802.11 amendment a device supports.
-
-## Connect to Kismet
-
-```sh
-python3 kismet_tui.py --server http://localhost:2501
-```
-
-The app prompts for an API token with input hidden. A token with the `readonly`
-role is sufficient. Alternatively, use your Kismet login:
-
-```sh
-python3 kismet_tui.py --server http://localhost:2501 --user your-username
-```
-
-The app checks macOS Keychain for the matching server and username, then prompts
-securely if needed. Passwords are never saved in source files or shell shortcuts.
-macOS may request permission to access the Keychain item.
-
-Save/update or remove a password without starting capture:
-
-```sh
-start kismet --save-password
-start kismet --forget-password
-```
-
-Localhost and 127.0.0.1 share the saved local login; other servers are stored separately.
-For an existing environment configuration, `KISMET_URL` and `KISMET_API_KEY` are
-also supported. A supplied API key takes precedence over `--user`.
-For remote connections, use your server's HTTPS URL or an SSH tunnel; HTTP
-does not encrypt credentials or device information. TLS verification stays enabled.
-
-## Controls
+Use a terminal at least 90 columns wide and 24 rows tall for the full table. Columns
+adapt to the window: band appears at 102 columns and manufacturer at 126. Band shows
+the frequency Kismet observed, not every band a device supports. Press Enter to see a
+selected device's details.
 
 | Key | Action |
 | --- | --- |

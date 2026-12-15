@@ -12,9 +12,11 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
+import webbrowser
 
 import kismet_tui
 import kismet_web
@@ -275,7 +277,90 @@ def local_server(source, state_dir):
             restore_wifi(wifi_state)
 
 
-def main():
+def dialog(message, buttons=('OK',), password=False):
+    """Show a macOS dialog for Kismac.app. Returns (button, text), or None if cancelled."""
+    # The message travels as an argument, so nothing in it can run as AppleScript.
+    script = ['on run argv', 'activate', 'set choices to items 2 thru -1 of argv',
+              'set answer to display dialog (item 1 of argv) with title "Kismac" buttons choices '
+              'default button (count of choices) with icon caution'
+              + (' default answer "" with hidden answer' if password else ''),
+              'return (button returned of answer)' + (' & linefeed & (text returned of answer)' if password else ''),
+              'end run']
+    command = ['/usr/bin/osascript'] + [part for line in script for part in ('-e', line)]
+    result = subprocess.run(command + [message, *buttons], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if result.returncode:
+        return None
+    button, _, text = result.stdout.rstrip('\n').partition('\n')
+    return None if button == 'Cancel' else (button, text)
+
+
+def app_login(user):
+    """Log in with the saved password, asking in a dialog until Kismet accepts one."""
+    token = os.environ.get('KISMET_API_KEY', '')
+    try:
+        password = '' if token else keychain.credential(SERVER, user)
+    except (OSError, ValueError):
+        password = None
+    message, save = 'Enter the Kismet password for “%s”.' % user, False
+    while True:
+        if password is None:
+            answer = dialog(message, ('Cancel', 'Connect Once', 'Save and Connect'), password=True)
+            if answer is None:
+                raise KeyboardInterrupt
+            password, save = answer[1], answer[0] == 'Save and Connect'
+        client = kismet_web.Live(SERVER, token, user, password)
+        try:
+            client.call('/devices/views/all_views.json')
+        except kismet_web.LoginError:
+            if token:
+                raise
+            message, password = 'That password did not work. Enter the Kismet password for “%s”.' % user, None
+            continue
+        if save:
+            try:
+                keychain.credential(SERVER, user, 'save', password)
+            except (OSError, ValueError) as exc:
+                dialog('Connected, but the password could not be saved. ' + str(exc))
+        return client
+
+
+def app_source():
+    """Choose the adapter for Kismac.app, asking before it takes this Mac off Wi-Fi."""
+    source = auto_source()
+    if source.endswith(':name=Internal'):
+        reason = 'Kismet cannot use the USB adapter that is plugged in' if plugged_in_adapters() \
+            else 'No USB Wi-Fi adapter was found'
+        if dialog('%s, so Kismac will capture with internal Wi-Fi. This disconnects your Mac from '
+                  'Wi-Fi until you quit Kismac.' % reason, ('Cancel', 'Start')) is None:
+            raise KeyboardInterrupt
+    return source
+
+
+def run_app(user, port):
+    """The body of Kismac.app: like the Terminal launcher, with dialogs for questions."""
+    while setup_status() == 500:
+        webbrowser.open(SERVER)
+        if dialog('Create your Kismet login in the page that just opened, then click Continue.',
+                  ('Cancel', 'Continue')) is None:
+            return 0
+    kismet_web.serve(app_login(user), SERVER, port)
+    return 0
+
+
+def follow(pid):
+    """Stop, with the usual cleanup, if the app that started this process disappears."""
+    def watch():
+        while True:
+            time.sleep(2)
+            try:
+                os.kill(pid, 0)
+            except OSError:
+                os.kill(os.getpid(), signal.SIGTERM)
+                return
+    threading.Thread(target=watch, daemon=True).start()
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', default=None, help='Override automatic adapter selection')
     parser.add_argument('--server', help='Connect to an existing local or remote server without starting capture')
@@ -283,11 +368,12 @@ def main():
     parser.add_argument('--demo', action='store_true', help='Open demo without starting Kismet')
     parser.add_argument('--web', action='store_true', help='Open the dashboard in your browser instead of the terminal')
     parser.add_argument('--port', type=int, help='Local port for the web dashboard')
+    parser.add_argument('--app', type=int, metavar='PID', help=argparse.SUPPRESS)  # used by Kismac.app
     credentials = parser.add_mutually_exclusive_group()
     credentials.add_argument('--save-password', action='store_true', help='Save or update the Kismet password in Keychain and exit')
     credentials.add_argument('--forget-password', action='store_true', help='Remove the saved Kismet password and exit')
-    args = parser.parse_args()
-    if not sys.stdin.isatty() or not sys.stdout.isatty():
+    args = parser.parse_args(argv)
+    if not args.app and not (sys.stdin.isatty() and sys.stdout.isatty()):
         parser.error('Launch in Terminal or iTerm2.')
     if args.save_password or args.forget_password:
         try:
@@ -312,18 +398,27 @@ def main():
             parser.error('--server and --source cannot be combined')
         return dashboard(['--server', args.server, '--user', args.user] + extra)
     def interrupted(signum, frame):
+        # A second signal must not cut short stopping Kismet and restoring Wi-Fi.
+        for later in (signal.SIGTERM, signal.SIGHUP):
+            signal.signal(later, signal.SIG_IGN)
         raise KeyboardInterrupt
     def hangup(signum, frame):
         # The Terminal window is gone; printing to it would abort the cleanup below.
         null = os.open(os.devnull, os.O_RDWR)
         for stream in (0, 1, 2):
             os.dup2(null, stream)
-        raise KeyboardInterrupt
+        interrupted(signum, frame)
     previous = signal.signal(signal.SIGTERM, interrupted)
     previous_hangup = signal.signal(signal.SIGHUP, hangup)
     try:
         state_dir = Path.home() / 'Library' / 'Application Support' / 'Kismet Terminal'
+        if args.app:
+            follow(args.app)
+            if not args.source and not port_in_use():
+                args.source = app_source()
         with local_server(args.source, state_dir):
+            if args.app:
+                return run_app(args.user, args.port)
             if setup_status() == 500:
                 print('First-time setup: open http://127.0.0.1:2501 and create your Kismet login.')
                 input('Press Enter after setup is complete: ')
@@ -340,6 +435,8 @@ def main():
         return 0
     except (ValueError, OSError, EOFError) as exc:
         print('Kismet launcher: ' + str(exc), file=sys.stderr)
+        if args.app:
+            dialog(str(exc))
         return 1
     finally:
         signal.signal(signal.SIGTERM, previous)

@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""The kismac command: friendly names for what launch.py does."""
+import sys
+
+sys.dont_write_bytecode = True  # stray files inside Kismac.app would break its signature
+import launch
+
+USAGE = """Kismac: dashboards for Kismet on macOS
+
+  kismac                   Open the web dashboard
+  kismac terminal          Open the terminal dashboard
+  kismac demo              Try the web dashboard with simulated devices
+  kismac demo terminal     Try the terminal dashboard with simulated devices
+  kismac password          Save your Kismet password in Keychain
+  kismac password forget   Remove the saved password
+
+Options, after any of these:
+  --server URL             Use a Kismet server that is already running
+  --user NAME              Kismet username (default: kismet)
+  --source SOURCE          Capture with this source, not the automatic choice
+  --port PORT              Port for the web dashboard
+
+Kismac uses a USB Wi-Fi adapter if Kismet supports it, or internal Wi-Fi if not.
+Capturing on internal Wi-Fi disconnects this Mac from its network until you quit."""
+
+
+def translate(argv):
+    """Turn kismac words into launch.py options, or return None for help."""
+    words = []
+    while argv and not argv[0].startswith('-'):
+        words.append(argv[0])
+        argv = argv[1:]
+    commands = {(): ['--web'], ('web',): ['--web'], ('terminal',): [],
+                ('demo',): ['--web', '--demo'], ('demo', 'web'): ['--web', '--demo'], ('demo', 'terminal'): ['--demo'],
+                ('password',): ['--save-password'], ('password', 'save'): ['--save-password'],
+                ('password', 'forget'): ['--forget-password']}
+    if '-h' in argv or '--help' in argv or words == ['help']:
+        return None
+    if tuple(words) not in commands:
+        raise ValueError('Unknown command: %s\n\n%s' % (' '.join(words), USAGE))
+    return commands[tuple(words)] + argv
+
+
+if __name__ == '__main__':
+    try:
+        options = translate(sys.argv[1:])
+    except ValueError as exc:
+        sys.exit(str(exc))
+    if options is None:
+        print(USAGE)
+    else:
+        sys.exit(launch.main(options))

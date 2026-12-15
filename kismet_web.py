@@ -45,6 +45,10 @@ class NotFound(ValueError):
     pass
 
 
+class LoginError(ValueError):
+    pass
+
+
 def number(value):
     """A finite number, or None. Kismet sends 0 or '' for fields it lacks."""
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) \
@@ -114,7 +118,7 @@ class Live(kismet_tui.Client):
         except urllib.error.HTTPError as exc:
             exc.close()
             if exc.code in (401, 403):
-                raise ValueError('Authentication failed. Check your API token or login.') from None
+                raise LoginError('Kismet refused this login. Check your password or API token.') from None
             if exc.code == 404:
                 raise NotFound('Kismet no longer has that item.') from None
             raise ValueError('Kismet returned HTTP %d.' % exc.code) from None
@@ -577,6 +581,17 @@ def start_server(port, client, label):
         return Server(0, client, label)
 
 
+def serve(client, label, port=None, browser=True, hint=''):
+    """Run the dashboard until it is stopped from the page or interrupted."""
+    with start_server(port, client, label) as server:
+        print('Kismet dashboard: ' + server.url)
+        print(hint, flush=True)
+        if browser:
+            webbrowser.open(server.url)
+        server.serve_forever()
+    print('Dashboard stopped.')
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--demo', action='store_true', help='Use simulated devices; no server needed')
@@ -592,13 +607,8 @@ def main(argv=None):
             client, label = Demo(), 'Demo · simulated devices'
         else:
             client, label = kismet_tui.login(args.server, args.user, Live), args.server
-        with start_server(args.port, client, label) as server:
-            print('Kismet dashboard: ' + server.url)
-            print('Keep this window open. Press Ctrl-C here, or use Stop in the dashboard menu, to quit.', flush=True)
-            if not args.no_browser:
-                webbrowser.open(server.url)
-            server.serve_forever()
-        print('Dashboard stopped.')
+        serve(client, label, args.port, not args.no_browser,
+              'Keep this window open. Press Ctrl-C here, or use Stop in the dashboard menu, to quit.')
     except KeyboardInterrupt:
         pass
     except (ValueError, OSError, EOFError) as exc:
