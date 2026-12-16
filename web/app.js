@@ -458,16 +458,43 @@ function openDevice(key, name) {
   });
 }
 
+async function runLock(uuid, channel, setNotice) {
+  setNotice(channel ? `Locking to channel ${channel}…` : 'Resuming channel hopping…');
+  try {
+    const response = await fetch('/api/lock', {
+      method: 'POST', headers: { 'X-Kismet-GUI': '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uuid, channel }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.error) setNotice(data.error || `Could not change the channel (HTTP ${response.status}).`);
+    else setNotice(channel ? `Locked to channel ${channel}. New handshakes are captured there until you resume hopping.` : 'Channel hopping resumed.');
+  } catch { setNotice('Could not reach the dashboard.'); }
+}
+
 function openSources() {
   openWindow('sources', 'Data sources', 600, (win) => {
-    const draw = () => win.content.replaceChildren(...(state?.sources.length ? state.sources.map((s) => {
-      const [kind, label] = s.error ? ['error', 'Error'] : !s.running ? ['error', 'Stopped'] : s.paused ? ['warn', 'Paused'] : ['ok', 'Running'];
-      const tuned = s.hopping ? `Hopping ${plural(s.hop_channels.length, 'channel')} at ${+s.hop_rate.toFixed(2)}/sec` : s.channel;
-      return el('div', { class: 'source' },
-        el('div', { class: 'source-head' }, icon('source'), el('span', {}, s.name), el('span', { class: `status ${kind}` }, label), el('span', { class: 'spacer' }), s.history.minute && sparkline(s.history.minute, 120, 22)),
-        fields([['Interface', s.interface], ['Type', s.driver], s.hardware && ['Hardware', s.hardware], ['Channel', tuned], ['Packets', count(s.packets)],
-          s.error && ['Error', s.error], s.warning && ['Warning', s.warning]]));
-    }) : [el('p', { class: 'muted' }, 'Kismet has no data sources open, so it is not capturing.')]));
+    let notice = '';
+    function setNotice(message) { notice = message; draw(); }
+    const draw = () => win.content.replaceChildren(...(state?.sources.length ? [
+      ...(notice ? [el('p', { class: 'lock-note' }, notice)] : []),
+      ...state.sources.map((s) => {
+        const [kind, label] = s.error ? ['error', 'Error'] : !s.running ? ['error', 'Stopped'] : s.paused ? ['warn', 'Paused'] : ['ok', 'Running'];
+        const tuned = s.hopping ? `Hopping ${plural(s.hop_channels.length, 'channel')} at ${+s.hop_rate.toFixed(2)}/sec` : `Locked to channel ${s.channel || '?'}`;
+        const lockbar = el('div', { class: 'lockbar' });
+        if (s.uuid && s.running) {
+          if (s.hopping) lockbar.append(el('button', { type: 'button', class: 'primary', onclick: () => {
+            const ch = (prompt(`Lock ${s.name} to which channel?  (e.g. 6, 36, 149)`) || '').trim();
+            if (ch) runLock(s.uuid, ch, setNotice);
+          } }, icon('channels'), 'Lock to channel…'));
+          else lockbar.append(el('button', { type: 'button', onclick: () => runLock(s.uuid, '', setNotice) }, icon('channels'), 'Resume hopping'));
+        }
+        return el('div', { class: 'source' },
+          el('div', { class: 'source-head' }, icon('source'), el('span', {}, s.name), el('span', { class: `status ${kind}` }, label), el('span', { class: 'spacer' }), s.history.minute && sparkline(s.history.minute, 120, 22)),
+          fields([['Interface', s.interface], ['Type', s.driver], s.hardware && ['Hardware', s.hardware], ['Channel', tuned], ['Packets', count(s.packets)],
+            s.error && ['Error', s.error], s.warning && ['Warning', s.warning]]),
+          lockbar);
+      }),
+    ] : [el('p', { class: 'muted' }, 'Kismet has no data sources open, so it is not capturing.')]));
     draw();
     stateListeners.add(draw);
     return () => stateListeners.delete(draw);

@@ -167,6 +167,8 @@ summary { cursor: pointer; font-weight: 600; margin-bottom: .4rem; }
 .group { margin-top: .6rem; display: flex; flex-direction: column; gap: .3rem; }
 .source { display: flex; flex-direction: column; gap: .3rem; padding: .7rem .8rem; background: var(--raised); border-radius: 8px; }
 .source-head { display: flex; align-items: center; gap: .6em; font-weight: 600; }
+.lockbar { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin-top: .4rem; }
+.lock-note { margin: 0 0 .6rem; padding: .45rem .6rem; background: var(--soft); border: 1px solid var(--accent); border-radius: 8px; }
 .status { font-size: .86em; font-weight: 600; }
 .status.ok { color: var(--ok); } .status.error { color: var(--error); } .status.warn { color: var(--warn); }
 .settings { display: grid; grid-template-columns: 7rem 1fr; gap: .7rem; align-items: center; }

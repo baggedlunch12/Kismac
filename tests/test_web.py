@@ -159,6 +159,54 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(status, 404)
         self.assertIn('no longer available', json.loads(body)['error'])
 
+    def test_lock_needs_the_dashboard_header(self):
+        body = json.dumps({'uuid': 'demo', 'channel': '6'}).encode()
+        self.assertEqual(self.fetch('/api/lock', self.cookie, 'POST', body)[0], 403)
+
+    def test_lock_rejects_a_bad_channel(self):
+        headers = {**self.cookie, 'X-Kismet-GUI': '1', 'Content-Type': 'application/json'}
+        status, _, _ = self.fetch('/api/lock', headers, 'POST', json.dumps({'uuid': 'demo', 'channel': 'no!'}).encode())
+        self.assertEqual(status, 400)
+
+    def test_lock_sets_and_clears_the_demo_channel(self):
+        headers = {**self.cookie, 'X-Kismet-GUI': '1', 'Content-Type': 'application/json'}
+        status, body, _ = self.fetch('/api/lock', headers, 'POST', json.dumps({'uuid': 'demo', 'channel': '6'}).encode())
+        self.assertEqual((status, json.loads(body)), (200, {'locked': True, 'channel': '6'}))
+        self.assertEqual((self.server.client.source['hopping'], self.server.client.source['channel']), (False, '6'))
+        self.fetch('/api/lock', headers, 'POST', json.dumps({'uuid': 'demo', 'channel': ''}).encode())
+        self.assertTrue(self.server.client.source['hopping'])
+
+    def test_lock_sends_set_channel_to_kismet(self):
+        live = web.Live('http://localhost:2501', 'token')
+        uuid = 'ABCDEF01-2345-6789-ABCD-EF0123456789'
+        headers = {**self.cookie, 'X-Kismet-GUI': '1', 'Content-Type': 'application/json'}
+        with patch.object(self.server, 'client', live), \
+             patch.object(live, 'sources', return_value=[{'uuid': uuid, 'name': 'wlan'}]), \
+             patch.object(live, 'call', return_value={}) as call:
+            status, body, _ = self.fetch('/api/lock', headers, 'POST', json.dumps({'uuid': uuid, 'channel': '36'}).encode())
+        self.assertEqual((status, json.loads(body)), (200, {'locked': True, 'channel': '36'}))
+        self.assertEqual(call.call_args.args[0], '/datasource/by-uuid/%s/set_channel.cmd' % uuid)
+        self.assertEqual(json.loads(call.call_args.args[1]['json']), {'channel': '36'})
+
+    def test_lock_resumes_hopping_with_no_channel(self):
+        live = web.Live('http://localhost:2501', 'token')
+        uuid = 'ABCDEF01-2345-6789-ABCD-EF0123456789'
+        headers = {**self.cookie, 'X-Kismet-GUI': '1', 'Content-Type': 'application/json'}
+        with patch.object(self.server, 'client', live), \
+             patch.object(live, 'sources', return_value=[{'uuid': uuid, 'name': 'wlan'}]), \
+             patch.object(live, 'call', return_value={}) as call:
+            self.fetch('/api/lock', headers, 'POST', json.dumps({'uuid': uuid, 'channel': ''}).encode())
+        self.assertEqual(json.loads(call.call_args.args[1]['json']), {'hop': True})
+
+    def test_lock_reports_an_unknown_source(self):
+        live = web.Live('http://localhost:2501', 'token')
+        headers = {**self.cookie, 'X-Kismet-GUI': '1', 'Content-Type': 'application/json'}
+        uuid = 'ABCDEF01-2345-6789-ABCD-EF0123456789'
+        with patch.object(self.server, 'client', live), \
+             patch.object(live, 'sources', return_value=[]):
+            status, body, _ = self.fetch('/api/lock', headers, 'POST', json.dumps({'uuid': uuid, 'channel': '6'}).encode())
+        self.assertEqual(status, 404)
+
     def test_busy_port(self):
         with self.assertRaisesRegex(ValueError, 'already in use'):
             web.start_server(self.server.port, web.Demo(), 'Demo')

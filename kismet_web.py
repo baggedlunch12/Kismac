@@ -367,6 +367,10 @@ class Demo:
                        'hardware': '', 'running': True, 'paused': False, 'error': '', 'warning': '',
                        'hopping': True, 'channel': '', 'hop_channels': [c for c, _ in self.CHANNELS], 'hop_rate': 5}
 
+    def lock(self, channel):
+        """Pretend to lock (or unlock) the demo radio, so the Sources panel works without Kismet."""
+        self.source.update(hopping=not channel, channel=channel or '')
+
     @staticmethod
     def noise(*seed):
         """Repeatable 0..1, so a past second keeps its value between polls."""
@@ -598,6 +602,8 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=self.server.shutdown, daemon=True).start()
         elif self.path == '/api/crack':
             self.crack()
+        elif self.path == '/api/lock':
+            self.lock()
         else:
             self.reply(404, {'error': 'Not found.'})
 
@@ -623,6 +629,33 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, OSError) as exc:
             return self.reply(502, {'error': str(exc)})
         self.reply(200, {'opened': True, 'ssid': target['ssid'], 'file': pcap.name})
+
+    def lock(self):
+        """Lock a data source to one channel, or resume hopping when the channel is blank."""
+        try:
+            length = min(4096, int(self.headers.get('Content-Length') or 0))
+            data = json.loads(self.rfile.read(length) or b'{}')
+        except (ValueError, TypeError):
+            return self.reply(400, {'error': 'Bad request.'})
+        uuid = str(data.get('uuid', ''))
+        channel = str(data.get('channel', '') or '').strip()
+        if channel and not re.fullmatch(r'[0-9A-Za-z+\-]{1,16}', channel):
+            return self.reply(400, {'error': 'That does not look like a channel.'})
+        client = self.server.client
+        if isinstance(client, Demo):
+            client.lock(channel)
+            return self.reply(200, {'locked': bool(channel), 'channel': channel})
+        if not re.fullmatch(r'[0-9A-Fa-f\-]{1,64}', uuid):
+            return self.reply(400, {'error': 'Unknown data source.'})
+        try:
+            if uuid not in {s['uuid'] for s in client.sources()}:
+                return self.reply(404, {'error': 'That data source is no longer open.'})
+            # A single channel locks and stops hopping; hop=true resumes the source's own hop list.
+            command = {'channel': channel} if channel else {'hop': True}
+            client.call('/datasource/by-uuid/%s/set_channel.cmd' % uuid, {'json': json.dumps(command)})
+        except (ValueError, OSError) as exc:
+            return self.reply(502, {'error': str(exc)})
+        self.reply(200, {'locked': bool(channel), 'channel': channel})
 
 
 def start_server(port, client, label):
