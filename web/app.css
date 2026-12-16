@@ -41,7 +41,7 @@ button:hover, select:hover { border-color: var(--accent); }
 .icon-button { background: none; border-color: transparent; padding: .25em .4em; color: var(--muted); }
 .icon-button:hover { color: var(--text); background: var(--raised); }
 .icon-button[aria-pressed="true"] { color: var(--accent); background: var(--soft); }
-.link { background: none; border: 0; padding: 0; color: var(--accent); text-align: left; }
+.link { background: none; border: 0; padding: 0; color: var(--accent); text-align: left; cursor: pointer; }
 .link:hover { text-decoration: underline; }
 .muted { color: var(--muted); }
 .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .92em; }

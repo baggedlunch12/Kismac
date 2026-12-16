@@ -648,7 +648,7 @@ function stat(id, title, open) {
   return node;
 }
 $('ribbon').append(stat('packets', 'Packets', openPackets), stat('devices', 'Devices', () => selectTab('devices')), stat('sources', 'Sources', openSources),
-  stat('alerts', 'Alerts', () => selectTab('alerts')), stat('handshakes', 'Handshakes', () => selectTab('devices')), stat('memory', 'Memory'), stat('time', 'Server time'));
+  stat('alerts', 'Alerts', () => selectTab('alerts')), stat('handshakes', 'Handshakes', openHandshakes), stat('memory', 'Memory'), stat('time', 'Server time'));
 showHandshakeCount();  // start at zero so the tile is there before the first handshake poll
 
 stateListeners.add(() => {
@@ -822,6 +822,12 @@ function showHandshakeCount() {
   const n = Object.keys(handshakes).length;
   stats.handshakes?.(icon('key'), n ? el('span', { class: 'pill' }, count(n)) : '0');
 }
+// Clicking the tile jumps straight to a captured handshake (its Crack bar); only one device window opens at a time.
+function openHandshakes() {
+  const keys = Object.keys(handshakes);
+  if (!keys.length) { selectTab('devices'); return; }  // nothing captured yet, so just show the devices
+  openDevice(keys[0], handshakes[keys[0]].ssid);
+}
 // Drop a line in the Messages log for each newly captured handshake (not the ones already there at load).
 function announceHandshakes(targets) {
   if (!handshakesPrimed) { handshakesPrimed = true; return; }
@@ -829,9 +835,10 @@ function announceHandshakes(targets) {
   for (const [key, hs] of Object.entries(targets)) {
     if (key in handshakes) continue;  // already known
     const name = hs.ssid || 'network';
-    const text = hs.kind === 'pmkid' ? `PMKID captured — ${name} — open the device to crack it`
-      : `WPA handshake captured — ${name}${hs.clients ? ` · ${plural(hs.clients, 'client')}` : ''} — open the device to crack it`;
-    list.prepend(el('li', { class: 'alert' }, el('time', {}, when(state?.time ?? Date.now() / 1000)), el('span', {}, text)));
+    const text = hs.kind === 'pmkid' ? `PMKID captured — ${name}`
+      : `WPA handshake captured — ${name}${hs.clients ? ` · ${plural(hs.clients, 'client')}` : ''}`;
+    list.prepend(el('li', { class: 'alert' }, el('time', {}, when(state?.time ?? Date.now() / 1000)),
+      el('button', { type: 'button', class: 'link', title: 'Open this device to crack it', onclick: () => openDevice(key, hs.ssid) }, text)));
   }
   while (list.children.length > 500) list.lastChild.remove();
 }
